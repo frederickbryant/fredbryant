@@ -398,29 +398,35 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    // Theme Toggle logic
+    // Theme Toggle & System Preference Sync
     const themeBtn = document.querySelector('.theme-toggle');
     const sunIcon = document.querySelector('.sun-icon');
     const moonIcon = document.querySelector('.moon-icon');
+    const darkModeQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
-    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
-        document.body.classList.add('dark-mode');
+    function applyTheme(isDark) {
+        document.documentElement.classList.toggle('dark-mode', isDark);
+        document.body.classList.toggle('dark-mode', isDark);
         if (sunIcon && moonIcon) {
-            sunIcon.style.display = 'none';
-            moonIcon.style.display = 'block';
+            sunIcon.style.display = isDark ? 'none' : 'block';
+            moonIcon.style.display = isDark ? 'block' : 'none';
+        }
+    }
+
+    applyTheme(darkModeQuery ? darkModeQuery.matches : false);
+
+    if (darkModeQuery) {
+        const handleSystemThemeChange = (e) => applyTheme(e.matches);
+        if (typeof darkModeQuery.addEventListener === 'function') {
+            darkModeQuery.addEventListener('change', handleSystemThemeChange);
+        } else if (typeof darkModeQuery.addListener === 'function') {
+            darkModeQuery.addListener(handleSystemThemeChange);
         }
     }
 
     if (themeBtn) {
         themeBtn.addEventListener('click', () => {
-            document.body.classList.toggle('dark-mode');
-            if (document.body.classList.contains('dark-mode')) {
-                sunIcon.style.display = 'none';
-                moonIcon.style.display = 'block';
-            } else {
-                sunIcon.style.display = 'block';
-                moonIcon.style.display = 'none';
-            }
+            applyTheme(!document.body.classList.contains('dark-mode'));
         });
     }
 
@@ -1365,17 +1371,15 @@ document.addEventListener('DOMContentLoaded', () => {
             ctx.font = `${charSize}px monospace`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
+            ctx.fillStyle = textColor;
 
             for (let y = 0; y < rows; y++) {
                 const screenY = (rows - y) * charSize - charSize / 2;
                 for (let x = 0; x < cols; x++) {
                     const i = (y * cols + x) * 4;
                     const brightness = pixels[i] / 255;
-                    if (brightness > 0.01) {  
-                        const charIdx = Math.floor(brightness * (charCount - 1));
-                        ctx.fillStyle = textColor;
-                        ctx.fillText(charArray[charIdx], x * charSize + charSize / 2, screenY);
-                    }
+                    const charIdx = Math.floor(brightness * (charCount - 1));
+                    ctx.fillText(charArray[charIdx], x * charSize + charSize / 2, screenY);
                 }
             }
             requestAnimationFrame(render);

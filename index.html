@@ -4,7 +4,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
     <title>Fred Bryant — Artist, Designer & Photographer</title>
+    <script>
+      if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        document.documentElement.classList.add('dark-mode');
+      }
+    </script>
     <meta name="description"
         content="Portfolio of Fred Bryant, an artist, designer, and photographer based in California.">
     <!-- Fonts loaded via @font-face in styles.css -->
