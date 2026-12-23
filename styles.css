@@ -1079,6 +1079,50 @@ body.is-projects-active .project-count {
   pointer-events: none;
 }
 
+/* Deassert Project Card Background & Icon */
+.deassert-bg-placeholder {
+  background-color: #232323;
+}
+
+.deassert-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.deassert-frosted {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  -webkit-backdrop-filter: blur(28px);
+  backdrop-filter: blur(28px);
+  pointer-events: none;
+}
+
+.deassert-bg-placeholder::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0.06;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 1 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+.project-card-icon {
+  display: block;
+  width: clamp(72px, 11vw, 96px);
+  height: clamp(72px, 11vw, 96px);
+  margin: 0 auto 1rem;
+  border-radius: 23%;
+  filter: drop-shadow(0 14px 28px rgba(0, 0, 0, 0.35));
+  pointer-events: none;
+}
+
 
 /* Card Content Layer */
 .card-content {
@@ -1105,6 +1149,7 @@ body.is-projects-active .project-count {
 .card-top {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 0.5rem;
   /* margin-bottom removed as descriptions are gone */
 }

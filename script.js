@@ -1388,4 +1388,219 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     initCollatingASCII();
 
+    // --- Deassert WebGL Background Port ---
+    function initDeassertBackground() {
+        const canvas = document.getElementById('deassert-bg-canvas');
+        if (!canvas) return;
+
+        const parent = canvas.parentElement;
+        const gl = canvas.getContext('webgl');
+        if (!gl) return;
+
+        if ('drawingBufferColorSpace' in gl) {
+            try { gl.drawingBufferColorSpace = 'display-p3'; } catch {}
+        }
+        const glP3 = gl.drawingBufferColorSpace === 'display-p3';
+
+        const vsSource = `
+            attribute vec2 position;
+            void main() { gl_Position = vec4(position, 0.0, 1.0); }
+        `;
+        const fsSource = `
+            precision highp float;
+            uniform vec2 u_resolution;
+            uniform vec2 u_mouse;
+            uniform float u_time;
+            uniform vec3 u_color;
+            uniform vec3 u_bg;
+
+            mat2 rotate(float angle) {
+                return mat2(cos(angle), -sin(angle), sin(angle), cos(angle));
+            }
+
+            vec3 permute(vec3 x) { return mod(((x*34.0)+1.0)*x, 289.0); }
+            float snoise(vec2 v){
+                const vec4 C = vec4(0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439);
+                vec2 i  = floor(v + dot(v, C.yy));
+                vec2 x0 = v - i + dot(i, C.xx);
+                vec2 i1 = (x0.x > x0.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+                vec4 x12 = x0.xyxy + C.xxzz;
+                x12.xy -= i1;
+                i = mod(i, 289.0);
+                vec3 p = permute(permute(i.y + vec3(0.0, i1.y, 1.0)) + i.x + vec3(0.0, i1.x, 1.0));
+                vec3 m = max(0.5 - vec3(dot(x0,x0), dot(x12.xy,x12.xy), dot(x12.zw,x12.zw)), 0.0);
+                m = m*m;
+                m = m*m;
+                vec3 x = 2.0 * fract(p * C.www) - 1.0;
+                vec3 h = abs(x) - 0.5;
+                vec3 ox = floor(x + 0.5);
+                vec3 a0 = x - ox;
+                m *= 1.79284291400159 - 0.85373472095314 * (a0*a0 + h*h);
+                vec3 g;
+                g.x  = a0.x  * x0.x  + h.x  * x0.y;
+                g.yz = a0.yz * x12.xz + h.yz * x12.yw;
+                return 130.0 * dot(m, g);
+            }
+
+            void main() {
+                vec2 st = gl_FragCoord.xy / u_resolution.xy;
+                vec2 noiseSt = st;
+                noiseSt.x *= u_resolution.x / u_resolution.y;
+
+                vec2 mouse = u_mouse.xy / u_resolution.xy;
+                mouse.x *= u_resolution.x / u_resolution.y;
+
+                vec2 center = vec2(0.5 * u_resolution.x / u_resolution.y, 0.5);
+                vec2 rotatedSt = (noiseSt - center) * rotate(-u_time * 0.12) + center;
+
+                float dist = distance(rotatedSt, mouse);
+                float force = exp(-dist * 2.5) * 0.15;
+                vec2 push = normalize(noiseSt - mouse + vec2(0.001)) * force;
+
+                vec2 warpedSt = (rotatedSt - push - center) * rotate(-u_time * 0.05) + center;
+
+                float baseNoise = snoise(warpedSt * 0.35 + u_time * 0.009) * 0.5 + 0.5;
+                vec2 toCenter = rotatedSt - center;
+                float ovalDist = length(toCenter * vec2(0.7, 1.3));
+                float centerBlob = 1.0 - smoothstep(0.0, 0.8, ovalDist);
+                baseNoise = mix(baseNoise, 1.0, centerBlob * 0.45);
+
+                float detailNoise = snoise(warpedSt * 0.9 - u_time * 0.02) * 0.5 + 0.5;
+                float topo = sin(baseNoise * 7.5 - u_time * 0.15) * 0.5 + 0.5;
+
+                float topoMask = pow(topo, 1.2) * 0.6;
+                float baseMask = pow(baseNoise, 1.0);
+                float detailMask = detailNoise * 0.25;
+                float finalMask = ((topoMask * baseMask) + detailMask) * (1.0 - centerBlob * 0.9);
+
+                vec3 finalColor = mix(u_bg, u_color, finalMask);
+                gl_FragColor = vec4(finalColor, 1.0);
+            }
+        `;
+
+        const createShader = (type, source) => {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+                gl.deleteShader(shader);
+                return null;
+            }
+            return shader;
+        };
+
+        const vs = createShader(gl.VERTEX_SHADER, vsSource);
+        const fs = createShader(gl.FRAGMENT_SHADER, fsSource);
+        if (!vs || !fs) return;
+
+        const program = gl.createProgram();
+        gl.attachShader(program, vs);
+        gl.attachShader(program, fs);
+        gl.linkProgram(program);
+        gl.useProgram(program);
+
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+
+        const posLoc = gl.getAttribLocation(program, 'position');
+        gl.enableVertexAttribArray(posLoc);
+        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+        const loc = {
+            resolution: gl.getUniformLocation(program, 'u_resolution'),
+            mouse: gl.getUniformLocation(program, 'u_mouse'),
+            time: gl.getUniformLocation(program, 'u_time'),
+            color: gl.getUniformLocation(program, 'u_color'),
+            bg: gl.getUniformLocation(program, 'u_bg'),
+        };
+
+        let viewW = 1, viewH = 1, width = 1, height = 1;
+        const resize = () => {
+            viewW = Math.max(1, parent.offsetWidth || window.innerWidth);
+            viewH = Math.max(1, parent.offsetHeight || window.innerHeight);
+            const scale = Math.min(0.5, 960 / viewW);
+            width = Math.max(1, Math.round(viewW * scale));
+            height = Math.max(1, Math.round(viewH * scale));
+            canvas.width = width;
+            canvas.height = height;
+            gl.viewport(0, 0, width, height);
+            gl.uniform2f(loc.resolution, width, height);
+        };
+        resize();
+
+        let targetX = 0.5, targetY = 0.5;
+        let currentX = 0.5, currentY = 0.5;
+        window.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            targetX = (e.clientX - rect.left) / rect.width;
+            targetY = 1 - (e.clientY - rect.top) / rect.height;
+        }, { passive: true });
+
+        const hexToRgb = (hex) => [
+            parseInt(hex.slice(1, 3), 16) / 255,
+            parseInt(hex.slice(3, 5), 16) / 255,
+            parseInt(hex.slice(5, 7), 16) / 255,
+        ];
+        const bg = hexToRgb('#232323');
+        const accent = glP3 ? [0.20392, 0.87843, 0.37255] : hexToRgb('#00e047');
+        const haze = bg.map((c, i) => c * 0.75 + accent[i] * 0.25);
+
+        const reduceQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+        let lastTime = performance.now();
+        let bgTime = 0;
+        let rafId = 0;
+
+        const drawFrame = (now) => {
+            const dt = Math.min(0.1, Math.max(0, (now - lastTime) * 0.001));
+            bgTime += dt;
+            lastTime = now;
+            currentX += (targetX - currentX) * 0.08;
+            currentY += (targetY - currentY) * 0.08;
+
+            gl.uniform1f(loc.time, bgTime);
+            gl.uniform2f(loc.mouse, currentX * width, currentY * height);
+            gl.uniform3fv(loc.bg, bg);
+            gl.uniform3fv(loc.color, haze);
+            gl.drawArrays(gl.TRIANGLES, 0, 6);
+        };
+
+        const renderBg = (now) => {
+            rafId = 0;
+            if (!document.body.contains(canvas) || document.hidden || reduceQuery.matches) return;
+            drawFrame(now);
+            rafId = requestAnimationFrame(renderBg);
+        };
+
+        const startLoop = () => {
+            if (rafId || document.hidden || reduceQuery.matches) return;
+            lastTime = performance.now();
+            rafId = requestAnimationFrame(renderBg);
+        };
+
+        const stopLoop = () => {
+            if (!rafId) return;
+            cancelAnimationFrame(rafId);
+            rafId = 0;
+        };
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) stopLoop();
+            else startLoop();
+        });
+        reduceQuery.addEventListener?.('change', () => {
+            if (reduceQuery.matches) stopLoop();
+            else startLoop();
+        });
+        window.addEventListener('resize', () => {
+            resize();
+            drawFrame(performance.now());
+        });
+
+        drawFrame(lastTime);
+        startLoop();
+    }
+    initDeassertBackground();
+
 });
